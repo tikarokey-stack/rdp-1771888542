@@ -1,0 +1,37 @@
+name: RDP
+on:
+  workflow_dispatch:
+jobs:
+  secure-rdp:
+    runs-on: windows-latest
+    timeout-minutes: 360
+    steps:
+      - name: Configure RDP
+        run: |
+          Set-ItemProperty -Path "HKLM:\System\CurrentControlSet\Control\Terminal Server" -Name "fDenyTSConnections" -Value 0 -Force
+          netsh advfirewall firewall add rule name="RDP-Tailscale" dir=in action=allow protocol=TCP localport=3389
+          Restart-Service TermService -Force
+      - name: Create User
+        run: |
+          $password = "rdpku321"
+          $securePass = ConvertTo-SecureString $password -AsPlainText -Force
+          New-LocalUser -Name "RDP" -Password $securePass -AccountNeverExpires
+          Add-LocalGroupMember -Group "Administrators" -Member "RDP"
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member "RDP"
+          echo "RDP_PASS=$password" >> $env:GITHUB_ENV
+      - name: Install Tailscale
+        run: |
+          Invoke-WebRequest https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe -OutFile ts.exe
+          Start-Process .\ts.exe /S -Wait
+      - name: Connect Tailscale
+        run: |
+          & "$env:ProgramFiles\Tailscale\tailscale.exe" up --authkey=tskey-auth-kgkQe22KMn11CNTRL-vUX4zqdNvYXpSusR87xrYXUJ2KKsssaE --hostname=rdp-master --reset
+          $ip = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4
+          echo "TS_IP=$ip" >> $env:GITHUB_ENV
+      - name: Send Telegram Info
+        run: |
+          $msg = "✅ RDP READY `nIP: $env:TS_IP `nHost: rdp-master `nUser: RDP `nPass: rdpku321"
+          Invoke-RestMethod -Uri "https://api.telegram.org/bot7302399722:AAGrtw9uVa76lU0immZEa2p1_86oDr3R7gU/sendMessage" -Method Post -Body @{chat_id="6008302511"; text=$msg}
+      - name: Keep Alive
+        run: |
+          while ($true) { Start-Sleep 300 }
